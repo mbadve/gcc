@@ -10293,8 +10293,7 @@ riscv_for_each_saved_reg (poly_int64 sp_offset, riscv_save_restore_fn fn,
 	    }
 	}
 
-      if ((need_zicfiss_push_pop_p () || need_scs_push_pop_p ())
-	  && epilogue && !sibcall_p
+      if (need_zicfiss_push_pop_p () && epilogue && !sibcall_p
 	  && !(maybe_eh_return && crtl->calls_eh_return)
 	  && (regno == RETURN_ADDR_REGNUM)
 	  && !cfun->machine->interrupt_handler_p)
@@ -10917,11 +10916,11 @@ riscv_emit_scs_push (void)
 /* Pop the return address from the shadow call stack into REG.  */
 
 static void
-riscv_emit_scs_pop (rtx reg)
+riscv_emit_scs_pop ()
 {
   rtx gp = gen_rtx_REG (Pmode, GP_REGNUM);
 
-  emit_move_insn (reg,
+  emit_move_insn (gen_rtx_REG (Pmode, RETURN_ADDR_REGNUM),
 		  gen_rtx_MEM (Pmode,
 			       plus_constant (Pmode, gp, -UNITS_PER_WORD)));
 
@@ -11200,9 +11199,12 @@ riscv_expand_epilogue (int style)
   bool use_multi_pop = ((style == NORMAL_RETURN) || (style == SIBCALL_RETURN))
 		       && riscv_use_multi_push (frame);
 
+  /* Don't emit riscv_restore_N calls in case of shadow stack.  */
   bool use_restore_libcall
     = !use_multi_pop
-      && ((style == NORMAL_RETURN) && riscv_use_save_libcall (frame));
+      && ((style == NORMAL_RETURN) && riscv_use_save_libcall (frame))
+      && !(need_zicfiss_push_pop_p () || need_scs_push_pop_p ());
+
   unsigned libcall_size = use_restore_libcall && !use_multi_pop
 			    ? frame->save_libcall_adjustment
 			    : 0;
@@ -11509,7 +11511,7 @@ riscv_expand_epilogue (int style)
       if (need_zicfiss_push_pop_p ())
 	emit_insn (gen_sspopchk (Pmode, addr_reg));
       else if (need_scs_push_pop_p ())
-	riscv_emit_scs_pop (addr_reg);
+	riscv_emit_scs_pop ();
     }
 
   /* Return from interrupt.  */
@@ -11530,7 +11532,7 @@ riscv_expand_epilogue (int style)
     }
   else if (style != SIBCALL_RETURN)
     {
-      if ((need_zicfiss_push_pop_p () || need_scs_push_pop_p ())
+      if (need_zicfiss_push_pop_p ()
 	  && !((style == EXCEPTION_RETURN) && crtl->calls_eh_return)
 	  && stack_return_address_in_t0)
 	emit_jump_insn (gen_simple_return_internal (t0));
@@ -11547,7 +11549,8 @@ riscv_epilogue_uses (unsigned int regno)
   if (regno == RETURN_ADDR_REGNUM)
     return true;
 
-  if (regno == GP_REGNUM && sanitize_flags_p (SANITIZE_SHADOW_CALL_STACK))
+  if (regno == GP_REGNUM && epilogue_completed && 
+      sanitize_flags_p (SANITIZE_SHADOW_CALL_STACK))
     return true;
 
   if (epilogue_completed && cfun->machine->interrupt_handler_p)
@@ -13236,6 +13239,9 @@ riscv_conditional_register_usage (void)
       fixed_regs[VXRM_REGNUM] = call_used_regs[VXRM_REGNUM] = 1;
       fixed_regs[FRM_REGNUM] = call_used_regs[FRM_REGNUM] = 1;
     }
+
+  if (sanitize_flags_p (SANITIZE_SHADOW_CALL_STACK))
+    call_used_regs[GP_REGNUM] = 0;
 }
 
 /* Return a register priority for hard reg REGNO.  */

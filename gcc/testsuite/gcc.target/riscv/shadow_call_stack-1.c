@@ -22,10 +22,10 @@ int f1 (void) { return 0; }
 **...
 **	s[wd]	ra,-[48]\(gp\)
 **...
-**	l[wd]	t0,-[48]\(gp\)
+**	l[wd]	ra,-[48]\(gp\)
 **...
 **	addi	gp,gp,-[48]
-**	jr	t0
+**	jr	ra
 */
 int f2 (void) { asm volatile ("":::"ra"); return 0; }
 
@@ -37,10 +37,10 @@ int f2 (void) { asm volatile ("":::"ra"); return 0; }
 **...
 **	call	g
 **...
-**	l[wd]	t0,-[48]\(gp\)
+**	l[wd]	ra,-[48]\(gp\)
 **...
 **	addi	gp,gp,-[48]
-**	jr	t0
+**	jr	ra
 */
 int f3 (int a) { return g (a) + 1; }
 
@@ -66,3 +66,5 @@ void __attribute__((naked)) f5 (void) {}
 
 /* { dg-final { scan-assembler-times {\.cfi_escape 0x16,0x3,0x2,0x73,0x7[c8]} 2 } } */
 /* { dg-final { scan-assembler-times {\.cfi_restore 3} 2 } } */
+
+/* { dg-final { scan-assembler-times "l\[wd\]\tra,\[0-9\]+\\(sp\\)" 1 } } */
